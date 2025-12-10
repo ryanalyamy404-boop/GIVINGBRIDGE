@@ -1,0 +1,603 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
+import 'package:provider/provider.dart';
+import '../core/theme/design_system.dart';
+import '../widgets/common/gb_button.dart';
+import '../widgets/common/gb_timeline.dart';
+import '../widgets/common/gb_status_badge.dart';
+import '../widgets/common/gb_filter_chips.dart';
+import '../widgets/common/gb_empty_state.dart';
+import '../widgets/rtl/directional_row.dart';
+import '../widgets/rtl/directional_column.dart';
+import '../services/api_service.dart';
+import '../providers/locale_provider.dart';
+import '../l10n/app_localizations.dart';
+
+// Import DonationRequest model from api_service.dart
+export '../services/api_service.dart' show DonationRequest;
+
+class MyRequestsScreen extends StatefulWidget {
+  const MyRequestsScreen({Key? key}) : super(key: key);
+
+  @override
+  _MyRequestsScreenState createState() => _MyRequestsScreenState();
+}
+
+class _MyRequestsScreenState extends State<MyRequestsScreen> {
+  List<DonationRequest> _requests = [];
+  bool _isLoading = true;
+  String _selectedFilter = 'all';
+  String? _expandedRequestId;
+
+  List<GBFilterOption<String>> _getFilters(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return [
+      GBFilterOption(value: 'all', label: l10n.all, icon: Icons.all_inbox),
+      GBFilterOption(
+          value: 'pending', label: l10n.pending, icon: Icons.pending),
+      GBFilterOption(
+          value: 'approved', label: l10n.approved, icon: Icons.check_circle),
+      GBFilterOption(
+          value: 'declined', label: l10n.declined, icon: Icons.cancel),
+      GBFilterOption(
+          value: 'completed', label: l10n.completed, icon: Icons.done_all),
+    ];
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRequests();
+  }
+
+  Future<void> _loadRequests() async {
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      final response = await ApiService.getMyRequests();
+      if (response.success && response.data != null) {
+        setState(() {
+          _requests = response.data!;
+        });
+        // Debug: Print request statuses
+        for (var request in _requests) {
+          print(
+              'Request ${request.id}: status=${request.status}, isApproved=${request.isApproved}');
+        }
+      } else {
+        final l10n = AppLocalizations.of(context)!;
+        _showErrorSnackbar(response.error ?? l10n.failedToLoadRequests);
+      }
+    } catch (e) {
+      final l10n = AppLocalizations.of(context)!;
+      _showErrorSnackbar('${l10n.networkError}: ${e.toString()}');
+    } finally {
+      setState(() {
+        _isLoading = false;
+      });
+    }
+  }
+
+  List<DonationRequest> get _filteredRequests {
+    if (_selectedFilter == 'all') {
+      return _requests;
+    }
+    return _requests.where((r) => r.status == _selectedFilter).toList();
+  }
+
+  void _showErrorSnackbar(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: DirectionalRow(
+          children: [
+            const Icon(Icons.error_outline, color: Colors.white),
+            const SizedBox(width: DesignSystem.spaceM),
+            Expanded(child: Text(message)),
+          ],
+        ),
+        backgroundColor: DesignSystem.error,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  void _showSuccessSnackbar(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: DirectionalRow(
+          children: [
+            const Icon(Icons.check_circle, color: Colors.white),
+            const SizedBox(width: DesignSystem.spaceM),
+            Expanded(child: Text(message)),
+          ],
+        ),
+        backgroundColor: DesignSystem.success,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _cancelRequest(DonationRequest request) async {
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.cancelRequest),
+        content: Text(l10n.cancelRequestConfirm),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(l10n.no),
+          ),
+          GBButton(
+            text: l10n.yesCancelRequest,
+            onPressed: () => Navigator.pop(context, true),
+            variant: GBButtonVariant.danger,
+            size: GBButtonSize.small,
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      try {
+        final response = await ApiService.updateRequestStatus(
+          requestId: request.id.toString(),
+          status: 'cancelled',
+        );
+
+        if (response.success) {
+          final l10n = AppLocalizations.of(context)!;
+          _showSuccessSnackbar(l10n.requestCancelled);
+          _loadRequests(); // Refresh the list
+        } else {
+          final l10n = AppLocalizations.of(context)!;
+          _showErrorSnackbar(response.error ?? l10n.failedToCancelRequest);
+        }
+      } catch (e) {
+        final l10n = AppLocalizations.of(context)!;
+        _showErrorSnackbar('${l10n.networkError}: ${e.toString()}');
+      }
+    }
+  }
+
+  Future<void> _markAsCompleted(DonationRequest request) async {
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.markAsCompleted),
+        content: Text(l10n.haveReceivedDonation),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(l10n.notYet),
+          ),
+          GBPrimaryButton(
+            text: l10n.yes,
+            onPressed: () => Navigator.pop(context, true),
+            size: GBButtonSize.small,
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      try {
+        final response = await ApiService.updateRequestStatus(
+          requestId: request.id.toString(),
+          status: 'completed',
+        );
+
+        if (response.success) {
+          final l10n = AppLocalizations.of(context)!;
+          _showSuccessSnackbar(l10n.requestMarkedCompleted);
+          _loadRequests(); // Refresh the list
+        } else {
+          final l10n = AppLocalizations.of(context)!;
+          _showErrorSnackbar(response.error ?? l10n.failedToCompleteRequest);
+        }
+      } catch (e) {
+        final l10n = AppLocalizations.of(context)!;
+        _showErrorSnackbar('${l10n.networkError}: ${e.toString()}');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filteredRequests = _filteredRequests;
+
+    final localeProvider = Provider.of<LocaleProvider>(context);
+
+    return Directionality(
+      textDirection: localeProvider.textDirection,
+      child: Scaffold(
+        backgroundColor: DesignSystem.getBackgroundColor(context),
+        body: DirectionalColumn(
+          children: [
+            // Filter Chips
+            Container(
+              color: DesignSystem.getSurfaceColor(context),
+              padding: const EdgeInsets.all(DesignSystem.spaceL),
+              child: GBFilterChips<String>(
+                options: _getFilters(context),
+                selectedValues:
+                    _selectedFilter == 'all' ? [] : [_selectedFilter],
+                onChanged: (selected) {
+                  setState(() {
+                    _selectedFilter = selected.isEmpty ? 'all' : selected.first;
+                  });
+                },
+                multiSelect: false,
+                scrollable: true,
+              ),
+            ),
+
+            // Requests List
+            Expanded(
+              child: _isLoading
+                  ? const Center(
+                      child: CircularProgressIndicator(),
+                    )
+                  : filteredRequests.isEmpty
+                      ? _buildEmptyState()
+                      : RefreshIndicator(
+                          onRefresh: _loadRequests,
+                          child: ListView.builder(
+                            padding: const EdgeInsets.all(DesignSystem.spaceL),
+                            itemCount: filteredRequests.length,
+                            itemBuilder: (context, index) {
+                              final request = filteredRequests[index];
+                              return _buildRequestCard(request)
+                                  .animate()
+                                  .fadeIn(
+                                      duration: 300.ms, delay: (index * 50).ms)
+                                  .slideY(begin: 0.1, end: 0);
+                            },
+                          ),
+                        ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    final l10n = AppLocalizations.of(context)!;
+    return GBEmptyState(
+      icon: Icons.inbox_outlined,
+      title: _selectedFilter == 'all'
+          ? l10n.noRequestsYet
+          : '${l10n.noRequests} ($_selectedFilter)',
+      message: _selectedFilter == 'all'
+          ? l10n.startBrowsingDonations
+          : l10n.tryAdjustingFilterOrBrowse,
+      actionLabel: l10n.browseDonations,
+      onAction: () => Navigator.pop(context),
+    );
+  }
+
+  Widget _buildRequestCard(DonationRequest request) {
+    final localeProvider = Provider.of<LocaleProvider>(context, listen: false);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: DesignSystem.spaceM),
+      decoration: BoxDecoration(
+        color: DesignSystem.getSurfaceColor(context),
+        borderRadius: BorderRadius.circular(DesignSystem.radiusL),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(DesignSystem.spaceM),
+        child: DirectionalColumn(
+          crossAxisAlignment: localeProvider.isRTL
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
+          children: [
+            // Status and Date
+            DirectionalRow(
+              children: [
+                _buildStatusBadge(request),
+                const Spacer(),
+                Text(
+                  _formatDate(request.createdAt),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: DesignSystem.textSecondary,
+                  ),
+                ),
+                const SizedBox(width: DesignSystem.spaceS),
+                // Timeline toggle button
+                InkWell(
+                  onTap: () {
+                    setState(() {
+                      _expandedRequestId =
+                          _expandedRequestId == request.id.toString()
+                              ? null
+                              : request.id.toString();
+                    });
+                  },
+                  borderRadius: BorderRadius.circular(DesignSystem.radiusS),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4.0),
+                    child: Icon(
+                      _expandedRequestId == request.id.toString()
+                          ? Icons.expand_less
+                          : Icons.timeline,
+                      size: 20,
+                      color: DesignSystem.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: DesignSystem.spaceS),
+
+            // Donation Info
+            Text(
+              '${AppLocalizations.of(context)!.requestFrom} ${request.donorName}',
+              style: const TextStyle(
+                fontSize: 12,
+                color: DesignSystem.textSecondary,
+              ),
+            ),
+            const SizedBox(height: DesignSystem.spaceXS),
+            Text(
+              '${AppLocalizations.of(context)!.donationId}: ${request.donationId}',
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: DesignSystem.textPrimary,
+              ),
+            ),
+
+            if (request.message != null && request.message!.isNotEmpty) ...[
+              const SizedBox(height: DesignSystem.spaceS),
+              Text(
+                AppLocalizations.of(context)!.yourMessage,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: DesignSystem.textSecondary,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: DesignSystem.spaceXS),
+              Text(
+                request.message!,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: DesignSystem.textPrimary,
+                ),
+              ),
+            ],
+
+            if (request.responseMessage != null &&
+                request.responseMessage!.isNotEmpty) ...[
+              const SizedBox(height: DesignSystem.spaceS),
+              Container(
+                padding: const EdgeInsets.all(DesignSystem.spaceS),
+                decoration: BoxDecoration(
+                  color: DesignSystem.getBackgroundColor(context),
+                  borderRadius: BorderRadius.circular(DesignSystem.radiusS),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Donor\'s response:',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: DesignSystem.textSecondary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(height: DesignSystem.spaceXS),
+                    Text(
+                      request.responseMessage!,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: DesignSystem.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
+            // Timeline (expandable)
+            if (_expandedRequestId == request.id.toString()) ...[
+              const SizedBox(height: DesignSystem.spaceM),
+              Container(
+                padding: const EdgeInsets.all(DesignSystem.spaceM),
+                decoration: BoxDecoration(
+                  color: DesignSystem.getBackgroundColor(context),
+                  borderRadius: BorderRadius.circular(DesignSystem.radiusM),
+                  border: Border.all(
+                    color: DesignSystem.primaryBlue.withOpacity(0.1),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    DirectionalRow(
+                      children: [
+                        const Icon(
+                          Icons.timeline,
+                          size: 18,
+                          color: DesignSystem.primaryBlue,
+                        ),
+                        const SizedBox(width: DesignSystem.spaceXS),
+                        Text(
+                          AppLocalizations.of(context)!.requestTimeline,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: DesignSystem.primaryBlue,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: DesignSystem.spaceM),
+                    GBTimeline(
+                      events: _buildTimelineEvents(request),
+                      showTime: true,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
+            const SizedBox(height: DesignSystem.spaceM),
+
+            // Action Buttons
+            DirectionalRow(
+              children: [
+                if (request.isPending) ...[
+                  Expanded(
+                    child: GBButton(
+                      text: AppLocalizations.of(context)!.cancelRequest,
+                      onPressed: () => _cancelRequest(request),
+                      variant: GBButtonVariant.outline,
+                      size: GBButtonSize.small,
+                    ),
+                  ),
+                ] else if (request.isApproved) ...[
+                  Expanded(
+                    child: GBButton(
+                      text: AppLocalizations.of(context)!.markAsReceived,
+                      onPressed: () => _markAsCompleted(request),
+                      variant: GBButtonVariant.primary,
+                      size: GBButtonSize.small,
+                    ),
+                  ),
+                ] else if (request.isCompleted) ...[
+                  Expanded(
+                    child: GBButton(
+                      text: AppLocalizations.of(context)!.completed,
+                      onPressed: null,
+                      variant: GBButtonVariant.outline,
+                      size: GBButtonSize.small,
+                    ),
+                  ),
+                ] else if (request.isDeclined) ...[
+                  Expanded(
+                    child: GBButton(
+                      text: AppLocalizations.of(context)!.declined,
+                      onPressed: null,
+                      variant: GBButtonVariant.outline,
+                      size: GBButtonSize.small,
+                    ),
+                  ),
+                ] else ...[
+                  // Debug: Show status for unknown states
+                  Expanded(
+                    child: Text(
+                      'Status: ${request.status}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: DesignSystem.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _formatDate(String dateString) {
+    final date = DateTime.parse(dateString);
+    final now = DateTime.now();
+    final difference = now.difference(date);
+
+    if (difference.inDays > 0) {
+      return '${difference.inDays}d ago';
+    } else if (difference.inHours > 0) {
+      return '${difference.inHours}h ago';
+    } else if (difference.inMinutes > 0) {
+      return '${difference.inMinutes}m ago';
+    } else {
+      return AppLocalizations.of(context)!.justNow;
+    }
+  }
+
+  Widget _buildStatusBadge(DonationRequest request) {
+    if (request.isPending) {
+      return GBStatusBadge.pending(size: GBStatusBadgeSize.small);
+    } else if (request.status == 'approved') {
+      return GBStatusBadge.approved(size: GBStatusBadgeSize.small);
+    } else if (request.status == 'declined') {
+      return GBStatusBadge.declined(size: GBStatusBadgeSize.small);
+    } else if (request.status == 'in_progress') {
+      return GBStatusBadge.inProgress(size: GBStatusBadgeSize.small);
+    } else if (request.isCompleted) {
+      return GBStatusBadge.completed(size: GBStatusBadgeSize.small);
+    } else if (request.status == 'cancelled') {
+      return GBStatusBadge.cancelled(size: GBStatusBadgeSize.small);
+    } else {
+      return GBStatusBadge(
+        label: request.statusDisplayName,
+        backgroundColor: request.statusColor.withOpacity(0.1),
+        textColor: request.statusColor,
+        size: GBStatusBadgeSize.small,
+      );
+    }
+  }
+
+  List<GBTimelineEvent> _buildTimelineEvents(DonationRequest request) {
+    final events = <GBTimelineEvent>[];
+
+    // 1. Request Created
+    events.add(GBTimelineEvent.requestCreated(
+      timestamp: DateTime.parse(request.createdAt),
+      message: request.message,
+    ));
+
+    // 2. Response (if any)
+    if (request.status == 'approved') {
+      events.add(GBTimelineEvent.requestApproved(
+        timestamp: DateTime.parse(request.updatedAt),
+        donorMessage: request.responseMessage,
+      ));
+
+      // 3. In Progress (if applicable)
+      if (request.isCompleted || request.status == 'in_progress') {
+        events.add(GBTimelineEvent.donationInProgress(
+          timestamp: DateTime.parse(request.updatedAt).add(Duration(days: 1)),
+        ));
+      }
+
+      // 4. Completed (if applicable)
+      if (request.isCompleted) {
+        events.add(GBTimelineEvent.donationCompleted(
+          timestamp: DateTime.parse(request.updatedAt),
+        ));
+      }
+    } else if (request.status == 'declined') {
+      events.add(GBTimelineEvent.requestDeclined(
+        timestamp: DateTime.parse(request.updatedAt),
+        reason: request.responseMessage,
+      ));
+    } else if (request.status == 'cancelled') {
+      events.add(GBTimelineEvent.requestCancelled(
+        timestamp: DateTime.parse(request.updatedAt),
+      ));
+    }
+
+    return events;
+  }
+}

@@ -1,0 +1,189 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../core/theme/design_system.dart';
+import '../widgets/common/gb_button.dart';
+import '../l10n/app_localizations.dart';
+import '../providers/notification_provider.dart';
+
+// Simplified notifications screen for MVP - only basic in-app message notifications
+class NotificationsScreen extends StatefulWidget {
+  const NotificationsScreen({Key? key}) : super(key: key);
+
+  @override
+  State<NotificationsScreen> createState() => _NotificationsScreenState();
+}
+
+class _NotificationsScreenState extends State<NotificationsScreen> {
+  late NotificationProvider _notificationProvider;
+
+  @override
+  void initState() {
+    super.initState();
+    _notificationProvider =
+        Provider.of<NotificationProvider>(context, listen: false);
+    _notificationProvider.initialize();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context)!;
+
+    return Scaffold(
+      backgroundColor: DesignSystem.getBackgroundColor(context),
+      body: Consumer<NotificationProvider>(
+        builder: (context, provider, child) {
+          return Padding(
+            padding: const EdgeInsets.all(DesignSystem.spaceL),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header
+                Text(
+                  l10n.basicNotificationSettings,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: DesignSystem.spaceS),
+                Text(
+                  l10n.manageYourNotifications,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: DesignSystem.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: DesignSystem.spaceXL),
+
+                // In-App Notifications Card
+                Container(
+                  padding: const EdgeInsets.all(DesignSystem.spaceL),
+                  decoration: BoxDecoration(
+                    color: DesignSystem.getSurfaceColor(context),
+                    borderRadius: BorderRadius.circular(DesignSystem.radiusL),
+                    border: Border.all(
+                      color: DesignSystem.getBorderColor(context),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'In-App Notifications',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: DesignSystem.spaceM),
+
+                      // Enable In-App Notifications
+                      _buildSettingToggle(
+                        l10n.enableNotifications,
+                        l10n.showNotificationsInApp,
+                        provider.inAppNotifications,
+                        (value) => provider.updateInAppNotifications(value),
+                        theme,
+                      ),
+
+                      const SizedBox(height: DesignSystem.spaceM),
+
+                      // Message Notifications
+                      _buildSettingToggle(
+                        l10n.messageNotifications,
+                        l10n.getNotifiedNewMessages,
+                        provider.messages,
+                        (value) => provider.updateMessages(value),
+                        theme,
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: DesignSystem.spaceXL),
+
+                // Reset Button
+                GBButton(
+                  text: l10n.resetToDefaults,
+                  onPressed: () => _showResetDialog(context, provider),
+                  variant: GBButtonVariant.outline,
+                  size: GBButtonSize.medium,
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildSettingToggle(
+    String title,
+    String subtitle,
+    bool value,
+    Function(bool) onChanged,
+    ThemeData theme,
+  ) {
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                subtitle,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: DesignSystem.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Switch(
+          value: value,
+          onChanged: onChanged,
+          activeColor: DesignSystem.primaryBlue,
+        ),
+      ],
+    );
+  }
+
+  void _showResetDialog(BuildContext context, NotificationProvider provider) {
+    final l10n = AppLocalizations.of(context)!;
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.resetNotificationSettings),
+        content: Text(
+          l10n.resetNotificationConfirm,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(l10n.cancel),
+          ),
+          GBButton(
+            text: l10n.reset,
+            onPressed: () {
+              provider.resetToDefaults();
+              Navigator.pop(context);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(l10n.notificationSettingsReset),
+                  backgroundColor: DesignSystem.success,
+                ),
+              );
+            },
+            variant: GBButtonVariant.primary,
+            size: GBButtonSize.small,
+          ),
+        ],
+      ),
+    );
+  }
+}
